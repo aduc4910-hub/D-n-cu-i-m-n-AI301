@@ -5,6 +5,8 @@
  * - Supports JSON, multipart/form-data CSV upload (bodyParser: false), and binary artifact download
  */
 
+const zlib = require("zlib");
+
 function readRawBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -84,7 +86,16 @@ async function handler(req, res) {
     const cd = upstream.headers.get("content-disposition");
     if (cd) res.setHeader("Content-Disposition", cd);
     res.setHeader("Cache-Control", "no-store");
-    res.end(respBuf);
+
+    // Compress large text/CSV responses (> 3.5 MB) to stay safely under Vercel's 4.5 MB response limit
+    const acceptEnc = String(req.headers["accept-encoding"] || "");
+    if (respBuf.length > 3500000 && acceptEnc.includes("gzip")) {
+      const gz = zlib.gzipSync(respBuf);
+      res.setHeader("Content-Encoding", "gzip");
+      res.end(gz);
+    } else {
+      res.end(respBuf);
+    }
   } catch (err) {
     res.statusCode = 502;
     res.setHeader("Content-Type", "application/json; charset=utf-8");
