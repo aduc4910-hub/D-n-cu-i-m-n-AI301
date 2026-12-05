@@ -40,6 +40,153 @@
     return Math.round(n).toLocaleString("vi-VN") + " VNĐ";
   }
 
+  function fmtFileSize(bytes) {
+    const b = Number(bytes || 0);
+    if (!Number.isFinite(b) || b <= 0) return "0 KB";
+    if (b >= 1024 * 1024) return (b / (1024 * 1024)).toFixed(2) + " MB";
+    if (b >= 1024) return Math.round(b / 1024) + " KB";
+    return b + " B";
+  }
+
+  function ensureCsvDownloadCardStyles() {
+    if (document.getElementById("da301-csv-download-cards-style")) return;
+    const style = document.createElement("style");
+    style.id = "da301-csv-download-cards-style";
+    style.textContent = `
+      .da301-csv-section {
+        margin-top: 16px;
+        padding-top: 14px;
+        border-top: 1px solid #ECE4D8;
+      }
+      .da301-csv-header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        margin-bottom: 10px;
+      }
+      .da301-csv-title {
+        font-size: 11px;
+        font-weight: 800;
+        color: #0A261D;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .da301-csv-run-tag {
+        font-size: 10px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        color: #4A635A;
+      }
+      .da301-csv-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+        align-items: stretch;
+      }
+      .da301-csv-card {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        min-width: 0;
+        min-height: 60px;
+        padding: 11px 14px;
+        border-radius: 12px;
+        background: linear-gradient(135deg, #0A261D 0%, #0E3328 100%);
+        border: 1px solid rgba(212, 176, 123, 0.30);
+        box-shadow: 0 2px 8px rgba(8, 34, 24, 0.12);
+        text-decoration: none;
+        color: #FAF7F2;
+        transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+        box-sizing: border-box;
+      }
+      .da301-csv-card:hover {
+        transform: translateY(-1.5px);
+        background: linear-gradient(135deg, #0E3529 0%, #134232 100%);
+        border-color: rgba(212, 176, 123, 0.78);
+        box-shadow: 0 6px 16px rgba(10, 38, 29, 0.20);
+      }
+      .da301-csv-card:focus-visible {
+        outline: 2px solid #D4B07B;
+        outline-offset: 2px;
+      }
+      .da301-csv-icon {
+        flex-shrink: 0;
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(13, 122, 95, 0.24);
+        border: 1px solid rgba(212, 176, 123, 0.35);
+        color: #D4B07B;
+        transition: background 0.18s ease, border-color 0.18s ease;
+      }
+      .da301-csv-card:hover .da301-csv-icon {
+        background: rgba(212, 176, 123, 0.18);
+        border-color: rgba(212, 176, 123, 0.75);
+      }
+      .da301-csv-meta {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 2px;
+      }
+      .da301-csv-name {
+        font-size: 13px;
+        font-weight: 700;
+        line-height: 1.25;
+        color: #FFFFFF;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .da301-csv-sub {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        line-height: 1.2;
+      }
+      .da301-csv-size {
+        color: #D4B07B;
+        font-weight: 600;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      }
+      .da301-csv-badge {
+        color: #9CC4B8;
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+      }
+      .da301-csv-action {
+        flex-shrink: 0;
+        color: #D4B07B;
+        opacity: 0.65;
+        transition: opacity 0.18s ease, transform 0.18s ease;
+      }
+      .da301-csv-card:hover .da301-csv-action {
+        opacity: 1;
+        transform: translateY(1px);
+      }
+      @media (max-width: 640px) {
+        .da301-csv-grid {
+          grid-template-columns: 1fr;
+          gap: 10px;
+        }
+        .da301-csv-card {
+          min-height: 56px;
+          padding: 10px 12px;
+        }
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
   function mapArtifactUrl(rawUrl, runId, filename) {
     if (runId && filename) {
       return `${API_BASE}/runs/${encodeURIComponent(runId)}/artifacts/${encodeURIComponent(filename)}`;
@@ -747,20 +894,64 @@
         </div>
       `;
 
-      // Key artifacts download bar
-      const keyFiles = [
-        "clean.csv",
-        "quarantine.csv",
-        "duplicates.csv",
+      // Key artifacts download section: 3 aligned CSV Download Cards + untouched report download bar
+      ensureCsvDownloadCardStyles();
+      const dataCsvOrder = ["clean.csv", "duplicates.csv", "quarantine.csv"];
+      const reportAndOtherFiles = [
         "kpi_summary.csv",
         "01_Bao_cao_Tong_hop_Cuoi_cung_De05.md",
         "01_Bao_cao_Tong_hop_Cuoi_cung_De05.docx",
       ];
-      const availArtifacts = (hist.artifacts || []).filter((a) => keyFiles.includes(a.filename));
-      artifactsHtml = `
-        <div class="mt-4 pt-3 border-t border-[#ECE4D8] flex flex-wrap items-center gap-2">
-          <span class="text-[11px] font-bold text-[#0A261D]">Tải kết quả phiên ${escHtml(hist.run_id)}:</span>
-          ${availArtifacts.map((a) => {
+      const artifactsList = Array.isArray(hist.artifacts) ? hist.artifacts : [];
+      const dataCsvArtifacts = dataCsvOrder
+        .map((fname) => artifactsList.find((a) => a.filename === fname))
+        .filter(Boolean);
+      const otherArtifacts = artifactsList.filter((a) => reportAndOtherFiles.includes(a.filename));
+
+      const dataCsvCardsHtml = dataCsvArtifacts.length > 0 ? `
+        <div class="da301-csv-section" data-testid="da301-csv-download-section">
+          <div class="da301-csv-header">
+            <span class="da301-csv-title">Tải 3 tệp dữ liệu kết quả xử lý (CSV)</span>
+            <span class="da301-csv-run-tag">Phiên ${escHtml(hist.run_id)}</span>
+          </div>
+          <div class="da301-csv-grid" data-testid="da301-csv-download-grid">
+            ${dataCsvArtifacts.map((a) => {
+              const dlUrl = mapArtifactUrl(a.download_url, hist.run_id, a.filename);
+              const sizeLabel = fmtFileSize(a.size_bytes);
+              const exactBytes = Number(a.size_bytes || 0).toLocaleString("vi-VN");
+              return `
+                <a href="${dlUrl}" download="${escHtml(a.filename)}" class="da301-csv-card" data-csv-file="${escHtml(a.filename)}" title="Tải xuống ${escHtml(a.filename)} (${exactBytes} bytes)">
+                  <span class="da301-csv-icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                      <polyline points="7 10 12 15 17 10"></polyline>
+                      <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                  </span>
+                  <span class="da301-csv-meta">
+                    <span class="da301-csv-name">${escHtml(a.filename)}</span>
+                    <span class="da301-csv-sub">
+                      <span class="da301-csv-size">${escHtml(sizeLabel)}</span>
+                      <span class="da301-csv-badge">· CSV</span>
+                    </span>
+                  </span>
+                  <span class="da301-csv-action" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <line x1="12" y1="5" x2="12" y2="19"></line>
+                      <polyline points="19 12 12 19 5 12"></polyline>
+                    </svg>
+                  </span>
+                </a>
+              `;
+            }).join("")}
+          </div>
+        </div>
+      ` : "";
+
+      const otherArtifactsHtml = otherArtifacts.length > 0 ? `
+        <div class="mt-3 pt-3 border-t border-[#ECE4D8] flex flex-wrap items-center gap-2" data-testid="da301-report-download-bar">
+          <span class="text-[11px] font-bold text-[#0A261D]">Tải báo cáo &amp; tổng hợp phiên ${escHtml(hist.run_id)}:</span>
+          ${otherArtifacts.map((a) => {
             const dlUrl = mapArtifactUrl(a.download_url, hist.run_id, a.filename);
             return `
               <a href="${dlUrl}" download="${escHtml(a.filename)}" class="px-3 py-1 rounded-xl bg-[#0A261D] hover:bg-[#134232] text-white text-[11px] font-bold transition inline-flex items-center gap-1.5">
@@ -770,7 +961,9 @@
             `;
           }).join("")}
         </div>
-      `;
+      ` : "";
+
+      artifactsHtml = dataCsvCardsHtml + otherArtifactsHtml;
     }
 
     // Batch / Replay summary strip
