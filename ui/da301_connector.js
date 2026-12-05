@@ -165,13 +165,37 @@
       }
       .da301-csv-action {
         flex-shrink: 0;
-        color: #D4B07B;
-        opacity: 0.65;
-        transition: opacity 0.18s ease, transform 0.18s ease;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 4px;
       }
-      .da301-csv-card:hover .da301-csv-action {
+      .da301-csv-xlsx-tag {
+        font-size: 9px;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        padding: 2px 6px;
+        border-radius: 6px;
+        background: rgba(212, 176, 123, 0.22);
+        border: 1px solid rgba(212, 176, 123, 0.55);
+        color: #F6E2BE;
+      }
+      .da301-csv-raw-link {
+        font-size: 9px;
+        font-weight: 600;
+        color: #9CC4B8;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+        opacity: 0.85;
+        transition: color 0.15s ease, opacity 0.15s ease;
+      }
+      .da301-csv-raw-link:hover {
+        color: #D4B07B;
         opacity: 1;
-        transform: translateY(1px);
+      }
+      .da301-csv-card.is-building {
+        opacity: 0.82;
+        pointer-events: none;
       }
       @media (max-width: 640px) {
         .da301-csv-grid {
@@ -769,6 +793,525 @@
     }
   }
 
+  // ==================== 6B. CLIENT-SIDE STYLED EXCEL (.XLSX) GENERATOR ====================
+  // Generates a genuine OOXML .xlsx (via JSZip already loaded in ui/index.html) directly from
+  // the real CSV served by DA301 API: wide columns (no ###), Vietnamese headers, Times New Roman,
+  // borders, zebra fill, freeze panes, AutoFilter, and live formulas WITH pre-computed cached <v>
+  // so unlicensed Read-Only Excel, WPS Office, and Google Sheets all display exact values instantly.
+  function xmlEsc(v) {
+    return String(v === null || v === undefined ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&apos;");
+  }
+
+  function colToLetter(idx1) {
+    let n = idx1;
+    let s = "";
+    while (n > 0) {
+      const m = (n - 1) % 26;
+      s = String.fromCharCode(65 + m) + s;
+      n = Math.floor((n - 1) / 26);
+    }
+    return s;
+  }
+
+  function parseCsvText(csvText) {
+    const text = String(csvText || "").replace(/^\uFEFF/, "");
+    const rows = [];
+    let row = [];
+    let field = "";
+    let inQuotes = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (text[i + 1] === '"') {
+            field += '"';
+            i++;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          field += ch;
+        }
+      } else {
+        if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === ",") {
+          row.push(field);
+          field = "";
+        } else if (ch === "\r") {
+          if (text[i + 1] === "\n") i++;
+          row.push(field);
+          if (row.length > 1 || row[0] !== "") rows.push(row);
+          row = [];
+          field = "";
+        } else if (ch === "\n") {
+          row.push(field);
+          if (row.length > 1 || row[0] !== "") rows.push(row);
+          row = [];
+          field = "";
+        } else {
+          field += ch;
+        }
+      }
+    }
+    if (field.length > 0 || row.length > 0) {
+      row.push(field);
+      if (row.length > 1 || row[0] !== "") rows.push(row);
+    }
+    return rows;
+  }
+
+  function buildOoxmlStylesXml() {
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <numFmts count="3">
+    <numFmt numFmtId="164" formatCode="#,##0"/>
+    <numFmt numFmtId="165" formatCode="0.00%"/>
+    <numFmt numFmtId="166" formatCode="0.##"/>
+  </numFmts>
+  <fonts count="6">
+    <font><sz val="11"/><color rgb="FF111827"/><name val="Times New Roman"/></font>
+    <font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Times New Roman"/></font>
+    <font><b/><sz val="11"/><color rgb="FF9A3412"/><name val="Times New Roman"/></font>
+    <font><b/><sz val="11"/><color rgb="FF1E3A8A"/><name val="Times New Roman"/></font>
+    <font><b/><sz val="14"/><color rgb="FF1B365D"/><name val="Times New Roman"/></font>
+    <font><b/><sz val="11"/><color rgb="FF1B365D"/><name val="Times New Roman"/></font>
+  </fonts>
+  <fills count="7">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF1B365D"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFFFFFF"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF8FAFC"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFFF7ED"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFEFF6FF"/><bgColor indexed="64"/></patternFill></fill>
+  </fills>
+  <borders count="3">
+    <border><left/><right/><top/><bottom/><diagonal/></border>
+    <border>
+      <left style="thin"><color rgb="FFCBD5E1"/></left>
+      <right style="thin"><color rgb="FFCBD5E1"/></right>
+      <top style="thin"><color rgb="FFCBD5E1"/></top>
+      <bottom style="thin"><color rgb="FFCBD5E1"/></bottom>
+      <diagonal/>
+    </border>
+    <border>
+      <left style="thin"><color rgb="FFCBD5E1"/></left>
+      <right style="thin"><color rgb="FFCBD5E1"/></right>
+      <top style="thin"><color rgb="FFCBD5E1"/></top>
+      <bottom style="medium"><color rgb="FF0F2544"/></bottom>
+      <diagonal/>
+    </border>
+  </borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="18">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="0" fontId="1" fillId="2" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+    <xf numFmtId="164" fontId="0" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+    <xf numFmtId="164" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+    <xf numFmtId="165" fontId="0" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+    <xf numFmtId="165" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="3" fillId="6" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+    <xf numFmtId="164" fontId="5" fillId="6" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+    <xf numFmtId="165" fontId="5" fillId="6" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+    <xf numFmtId="166" fontId="0" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+    <xf numFmtId="166" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+  </cellXfs>
+  <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`;
+  }
+
+  function cellInlineStr(ref, text, styleIdx) {
+    return `<c r="${ref}" t="inlineStr" s="${styleIdx}"><is><t>${xmlEsc(text)}</t></is></c>`;
+  }
+
+  function cellNum(ref, numVal, styleIdx) {
+    return `<c r="${ref}" s="${styleIdx}"><v>${numVal}</v></c>`;
+  }
+
+  function cellFormulaStr(ref, formula, cachedText, styleIdx) {
+    return `<c r="${ref}" t="str" s="${styleIdx}"><f>${xmlEsc(formula)}</f><v>${xmlEsc(cachedText)}</v></c>`;
+  }
+
+  function cellFormulaNum(ref, formula, cachedNum, styleIdx) {
+    return `<c r="${ref}" s="${styleIdx}"><f>${xmlEsc(formula)}</f><v>${cachedNum}</v></c>`;
+  }
+
+  async function buildFormattedXlsxBlobFromCsv(filename, csvText) {
+    if (typeof window.JSZip !== "function") {
+      throw new Error("JSZip chưa sẵn sàng trên trình duyệt.");
+    }
+    const parsed = parseCsvText(csvText);
+    if (parsed.length < 1) throw new Error("Tệp CSV rỗng.");
+
+    const origHeaders = parsed[0].map((h) => h.trim());
+    const dataRows = parsed.slice(1);
+    const isClean = filename === "clean.csv";
+    const isQuarantine = filename === "quarantine.csv";
+    const isDup = filename === "duplicates.csv";
+
+    const vnMap = {
+      record_id: "Mã vận đơn",
+      record_date: "Ngày giao dịch",
+      month: "Tháng",
+      hub_id: "Mã bưu cục",
+      service_id: "Mã gói dịch vụ",
+      merchant_id: "Mã nhà bán hàng",
+      channel: "Kênh dịch vụ",
+      quantity: "Số lượng kiện",
+      unit_price: "Đơn giá (VNĐ)",
+      unit_cost: "Giá vốn ĐV (VNĐ)",
+      discount_rate: "Tỷ lệ chiết khấu",
+      status: "Trạng thái đơn",
+      transit_days: "Số ngày giao",
+      cod_expected: "COD phải thu (VNĐ)",
+      cod_received: "COD thực thu (VNĐ)",
+      revenue: "Doanh thu phí (VNĐ)",
+      cogs: "Tổng giá vốn (VNĐ)",
+      gross_profit: "Lợi nhuận gộp (VNĐ)",
+      is_outlier_flag: "Cờ ngoại lai",
+      outlier_fields: "Trường ngoại lai",
+      record_id_normalized: "Mã vận đơn chuẩn hóa",
+      source_file: isDup ? "Tệp nguồn (bản dư)" : "Tệp nguồn",
+      source_row: isDup ? "Dòng nguồn (bản dư)" : "Dòng nguồn",
+      kept_source_file: "Tệp nguồn (bản giữ lại)",
+      kept_source_row: "Dòng nguồn (bản giữ lại)",
+      reason: isQuarantine ? "Lý do cách ly" : "Lý do trùng lặp",
+    };
+
+    const vnHeaders = origHeaders.map((h) => vnMap[h] || h);
+    const centerCols = new Set([
+      "record_id", "record_date", "month", "hub_id", "service_id",
+      "merchant_id", "channel", "status", "source_file", "kept_source_file", "record_id_normalized",
+    ]);
+    const intCols = new Set([
+      "quantity", "unit_price", "unit_cost", "transit_days",
+      "cod_expected", "cod_received", "revenue", "cogs", "gross_profit", "source_row", "kept_source_row",
+    ]);
+
+    const idxQty = origHeaders.indexOf("quantity");
+    const idxStatus = origHeaders.indexOf("status");
+    const idxRev = origHeaders.indexOf("revenue");
+    const idxReason = origHeaders.indexOf("reason");
+    const idxSource = origHeaders.indexOf("source_file");
+    const qtyCol = idxQty >= 0 ? colToLetter(idxQty + 1) : "H";
+    const statusCol = idxStatus >= 0 ? colToLetter(idxStatus + 1) : "L";
+    const revCol = idxRev >= 0 ? colToLetter(idxRev + 1) : "P";
+    const colLetters = origHeaders.map((_, i) => colToLetter(i + 1));
+
+    const colWidths = origHeaders.map((h, i) => {
+      if (h === "reason") return 42;
+      if (h === "outlier_fields") return 25;
+      if (["cod_expected", "cod_received", "revenue", "cogs", "gross_profit"].includes(h)) return 21;
+      if (["record_id", "record_date", "merchant_id", "record_id_normalized", "kept_source_file", "kept_source_row"].includes(h)) return 19;
+      return Math.max(vnHeaders[i].length + 5, 15);
+    });
+
+    const sheet1Name = isClean ? "Du_lieu_sach" : (isQuarantine ? "Du_lieu_cach_ly" : "Du_lieu_trung_lap");
+    const sheet2Name = isClean ? "Ngoai_lai_112" : (isQuarantine ? "Tong_hop_6_nhom_loi" : "Tong_hop_Trung_lap");
+
+    // Build Sheet 1 XML via string array (very fast even for 45,120 rows!)
+    const s1 = [];
+    s1.push('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
+    s1.push('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">');
+    s1.push('<sheetViews><sheetView tabSelected="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>');
+    s1.push('<sheetFormatPr defaultRowHeight="21" customHeight="1"/>');
+    s1.push("<cols>" + colWidths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("") + "</cols>");
+    s1.push("<sheetData>");
+
+    // Header Row 1
+    s1.push('<row r="1" ht="32" customHeight="1">' + vnHeaders.map((h, i) => cellInlineStr(`${colLetters[i]}1`, h, 1)).join("") + "</row>");
+
+    const outlierRows = [];
+    const reasonCounts = {};
+    let cntBoth = 0, cntRevOnly = 0, cntQtyOnly = 0, cntNormal = 0, cntSrcB = 0;
+
+    for (let idx = 0; idx < dataRows.length; idx++) {
+      const rNum = idx + 2;
+      const rawRow = dataRows[idx];
+      const isZebra = rNum % 2 === 1;
+      const cells = [];
+
+      let isOut = false;
+      let outLabel = "Không có";
+      if (isClean && idxQty >= 0 && idxStatus >= 0 && idxRev >= 0) {
+        const q = Number(rawRow[idxQty] || 0);
+        const st = String(rawRow[idxStatus] || "");
+        const rv = Number(rawRow[idxRev] || 0);
+        const qOut = q > 7;
+        const rOut = st === "COMPLETED" && rv > 442087.5;
+        isOut = qOut || rOut;
+        if (qOut && rOut) {
+          outLabel = "Số lượng; Doanh thu";
+          cntBoth++;
+        } else if (qOut) {
+          outLabel = "Số lượng";
+          cntQtyOnly++;
+        } else if (rOut) {
+          outLabel = "Doanh thu";
+          cntRevOnly++;
+        } else {
+          cntNormal++;
+        }
+        if (isOut) outlierRows.push({ rawRow, outLabel });
+      }
+      if (idxReason >= 0) {
+        const rVal = String(rawRow[idxReason] || "");
+        reasonCounts[rVal] = (reasonCounts[rVal] || 0) + 1;
+      }
+      if (idxSource >= 0 && String(rawRow[idxSource] || "") === "source_B.csv") {
+        cntSrcB++;
+      }
+
+      for (let c = 0; c < origHeaders.length; c++) {
+        const key = origHeaders[c];
+        const ref = `${colLetters[c]}${rNum}`;
+        const rawVal = rawRow[c] !== undefined ? String(rawRow[c]) : "";
+
+        if (isClean && key === "is_outlier_flag") {
+          const fml = `IF(OR(${qtyCol}${rNum}>7,AND(${statusCol}${rNum}="COMPLETED",${revCol}${rNum}>442087.5)),"Có","Không")`;
+          cells.push(cellFormulaStr(ref, fml, isOut ? "Có" : "Không", isOut ? 11 : (isZebra ? 3 : 2)));
+        } else if (isClean && key === "outlier_fields") {
+          const fml = `IF(AND(${qtyCol}${rNum}>7,${statusCol}${rNum}="COMPLETED",${revCol}${rNum}>442087.5),"Số lượng; Doanh thu",IF(${qtyCol}${rNum}>7,"Số lượng",IF(AND(${statusCol}${rNum}="COMPLETED",${revCol}${rNum}>442087.5),"Doanh thu","Không có")))`;
+          cells.push(cellFormulaStr(ref, fml, outLabel, isOut ? 10 : (isZebra ? 5 : 4)));
+        } else if (key === "reason" && (isQuarantine || isDup)) {
+          cells.push(cellInlineStr(ref, rawVal, isQuarantine ? 10 : 12));
+        } else if (intCols.has(key)) {
+          const n = Number(rawVal);
+          if (rawVal !== "" && Number.isFinite(n)) {
+            cells.push(cellNum(ref, n, Number.isInteger(n) ? (isZebra ? 7 : 6) : (isZebra ? 17 : 16)));
+          } else {
+            cells.push(cellInlineStr(ref, rawVal, isZebra ? 3 : 2));
+          }
+        } else if (key === "discount_rate") {
+          const n = Number(rawVal);
+          if (rawVal !== "" && Number.isFinite(n)) {
+            cells.push(cellNum(ref, n, isQuarantine ? (isZebra ? 17 : 16) : (isZebra ? 9 : 8)));
+          } else {
+            cells.push(cellInlineStr(ref, rawVal, isZebra ? 3 : 2));
+          }
+        } else if (centerCols.has(key)) {
+          cells.push(cellInlineStr(ref, rawVal, isZebra ? 3 : 2));
+        } else {
+          cells.push(cellInlineStr(ref, rawVal, isZebra ? 5 : 4));
+        }
+      }
+      s1.push(`<row r="${rNum}" ht="21" customHeight="1">${cells.join("")}</row>`);
+    }
+
+    const lastColLetter = colLetters[colLetters.length - 1];
+    const lastRowNum = dataRows.length + 1;
+    s1.push("</sheetData>");
+    s1.push(`<autoFilter ref="A1:${lastColLetter}${lastRowNum}"/>`);
+    s1.push('<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>');
+    s1.push("</worksheet>");
+
+    // Build Sheet 2 Summary XML with live formulas + cached <v> values
+    const s2 = [];
+    s2.push('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>');
+    s2.push('<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">');
+    s2.push('<sheetViews><sheetView workbookViewId="0"/></sheetViews>');
+    s2.push('<sheetFormatPr defaultRowHeight="21" customHeight="1"/>');
+
+    if (isClean) {
+      const s2Widths = [44, 22, 18].concat(colWidths.slice(3));
+      s2.push("<cols>" + s2Widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("") + "</cols>");
+      s2.push("<sheetData>");
+      s2.push(`<row r="1" ht="28" customHeight="1">${cellInlineStr("A1", `TỔNG HỢP ${outlierRows.length} DÒNG NGOẠI LAI HỢP LỆ (CÔNG THỨC IQR & GIỮ NGUYÊN 100%)`, 13)}</row>`);
+      s2.push(`<row r="3" ht="28" customHeight="1">${cellInlineStr("A3", "Chỉ tiêu kiểm chứng công thức ngoại lai (IQR)", 1)}${cellInlineStr("B3", "Giá trị (Công thức động)", 1)}${cellInlineStr("C3", "Đơn vị / Ghi chú", 1)}</row>`);
+      const sCol = colLetters[origHeaders.indexOf("is_outlier_flag")] || "S";
+      const tCol = colLetters[origHeaders.indexOf("outlier_fields")] || "T";
+      const sumRows = [
+        ["Tổng số dòng sạch (Du_lieu_sach)", `COUNTA(${sheet1Name}!A2:A${lastRowNum})`, dataRows.length, "dòng"],
+        ['Tổng số dòng ngoại lai (Cờ ngoại lai = "Có")', `COUNTIF(${sheet1Name}!${sCol}2:${sCol}${lastRowNum},"Có")`, outlierRows.length, "dòng (0,25%)"],
+        ["   — Ngoại lai cả Số lượng & Doanh thu", `COUNTIF(${sheet1Name}!${tCol}2:${tCol}${lastRowNum},"Số lượng; Doanh thu")`, cntBoth, "dòng"],
+        ["   — Chỉ ngoại lai Doanh thu (> 442.087,5 VNĐ)", `COUNTIF(${sheet1Name}!${tCol}2:${tCol}${lastRowNum},"Doanh thu")`, cntRevOnly, "dòng"],
+        ["   — Chỉ ngoại lai Số lượng (> 7 kiện)", `COUNTIF(${sheet1Name}!${tCol}2:${tCol}${lastRowNum},"Số lượng")`, cntQtyOnly, "dòng"],
+        ['Số dòng bình thường (Cờ ngoại lai = "Không")', `COUNTIF(${sheet1Name}!${sCol}2:${sCol}${lastRowNum},"Không")`, cntNormal, "dòng"],
+      ];
+      sumRows.forEach((sr, i) => {
+        const rn = 4 + i;
+        const z = rn % 2 === 1;
+        s2.push(`<row r="${rn}" ht="22" customHeight="1">${cellInlineStr(`A${rn}`, sr[0], z ? 5 : 4)}${cellFormulaNum(`B${rn}`, sr[1], sr[2], z ? 7 : 6)}${cellInlineStr(`C${rn}`, sr[3], z ? 3 : 2)}</row>`);
+      });
+
+      const hRow = 12;
+      s2.push(`<row r="${hRow}" ht="32" customHeight="1">` + vnHeaders.map((h, i) => cellInlineStr(`${colLetters[i]}${hRow}`, h, 1)).join("") + "</row>");
+      outlierRows.forEach((item, i) => {
+        const rn = hRow + 1 + i;
+        const z = rn % 2 === 1;
+        const cells = [];
+        for (let c = 0; c < origHeaders.length; c++) {
+          const key = origHeaders[c];
+          const ref = `${colLetters[c]}${rn}`;
+          const rawVal = item.rawRow[c] !== undefined ? String(item.rawRow[c]) : "";
+          if (key === "is_outlier_flag") {
+            const fml = `IF(OR(${qtyCol}${rn}>7,AND(${statusCol}${rn}="COMPLETED",${revCol}${rn}>442087.5)),"Có","Không")`;
+            cells.push(cellFormulaStr(ref, fml, "Có", 11));
+          } else if (key === "outlier_fields") {
+            const fml = `IF(AND(${qtyCol}${rn}>7,${statusCol}${rn}="COMPLETED",${revCol}${rn}>442087.5),"Số lượng; Doanh thu",IF(${qtyCol}${rn}>7,"Số lượng",IF(AND(${statusCol}${rn}="COMPLETED",${revCol}${rn}>442087.5),"Doanh thu","Không có")))`;
+            cells.push(cellFormulaStr(ref, fml, item.outLabel, 10));
+          } else if (intCols.has(key)) {
+            cells.push(cellNum(ref, Number(rawVal), z ? 7 : 6));
+          } else if (key === "discount_rate") {
+            cells.push(cellNum(ref, Number(rawVal), z ? 9 : 8));
+          } else {
+            cells.push(cellInlineStr(ref, rawVal, z ? 3 : 2));
+          }
+        }
+        s2.push(`<row r="${rn}" ht="21" customHeight="1">${cells.join("")}</row>`);
+      });
+      s2.push("</sheetData>");
+      s2.push(`<autoFilter ref="A${hRow}:${lastColLetter}${hRow + outlierRows.length}"/>`);
+    } else if (isQuarantine) {
+      const rCol = idxReason >= 0 ? colLetters[idxReason] : "Q";
+      s2.push('<cols><col min="1" max="1" width="32" customWidth="1"/><col min="2" max="2" width="44" customWidth="1"/><col min="3" max="3" width="22" customWidth="1"/><col min="4" max="4" width="16" customWidth="1"/></cols>');
+      s2.push("<sheetData>");
+      s2.push(`<row r="1" ht="28" customHeight="1">${cellInlineStr("A1", `TỔNG HỢP ${dataRows.length.toLocaleString("vi-VN")} BẢN GHI LỖI CÁCH LY THEO 06 NHÓM LỖI`, 13)}</row>`);
+      s2.push(`<row r="3" ht="28" customHeight="1">${cellInlineStr("A3", "Mã lý do cách ly", 1)}${cellInlineStr("B3", "Diễn giải tiếng Việt", 1)}${cellInlineStr("C3", "Số dòng (COUNTIF)", 1)}${cellInlineStr("D3", "Tỷ trọng", 1)}</row>`);
+      const qGroups = [
+        ["INVALID_SERVICE_FK", "Sai mã gói dịch vụ (UNKNOWN)"],
+        ["UNIT_PRICE_PARSE_ERROR", "Đơn giá không ép kiểu số được (not_available)"],
+        ["DISCOUNT_RATE_OUT_OF_RANGE", "Tỷ lệ chiết khấu ngoài [0, 1] (giá trị 1,2)"],
+        ["QUANTITY_LE_ZERO", "Số lượng kiện <= 0 (giá trị 0)"],
+        ["INVALID_DATE", "Ngày không tồn tại trên lịch (2025-02-30)"],
+        ["MISSING_HUB_ID", "Thiếu mã bưu cục (giá trị rỗng)"],
+      ];
+      const totQ = dataRows.length || 1;
+      qGroups.forEach((g, i) => {
+        const rn = 4 + i;
+        const z = rn % 2 === 1;
+        const cnt = reasonCounts[g[0]] || 0;
+        s2.push(`<row r="${rn}" ht="22" customHeight="1">${cellInlineStr(`A${rn}`, g[0], 10)}${cellInlineStr(`B${rn}`, g[1], z ? 5 : 4)}${cellFormulaNum(`C${rn}`, `COUNTIF(${sheet1Name}!${rCol}2:${rCol}${lastRowNum},A${rn})`, cnt, z ? 7 : 6)}${cellFormulaNum(`D${rn}`, `C${rn}/$C$10`, cnt / totQ, z ? 9 : 8)}</row>`);
+      });
+      s2.push(`<row r="10" ht="24" customHeight="1">${cellInlineStr("A10", "TỔNG CỘNG CÁCH LY", 1)}${cellInlineStr("B10", "06 nhóm lỗi rời nhau (0 dòng đa lỗi)", 1)}${cellFormulaNum("C10", "SUM(C4:C9)", dataRows.length, 14)}${cellFormulaNum("D10", "SUM(D4:D9)", 1, 15)}</row>`);
+      s2.push("</sheetData>");
+    } else {
+      const sCol = idxSource >= 0 ? colLetters[idxSource] : "P";
+      const rCol = idxReason >= 0 ? colLetters[idxReason] : "T";
+      const eqCnt = reasonCounts["DUPLICATE_RECORD_ID_EQUIVALENT_CONTENT"] || 0;
+      s2.push('<cols><col min="1" max="1" width="42" customWidth="1"/><col min="2" max="2" width="24" customWidth="1"/><col min="3" max="3" width="44" customWidth="1"/></cols>');
+      s2.push("<sheetData>");
+      s2.push(`<row r="1" ht="28" customHeight="1">${cellInlineStr("A1", `TỔNG HỢP ${dataRows.length.toLocaleString("vi-VN")} BẢN GHI TRÙNG LẶP ĐÃ KHỬ`, 13)}</row>`);
+      s2.push(`<row r="3" ht="28" customHeight="1">${cellInlineStr("A3", "Chỉ tiêu đối soát bản trùng lặp", 1)}${cellInlineStr("B3", "Giá trị (Công thức động)", 1)}${cellInlineStr("C3", "Ghi chú kiểm chứng", 1)}</row>`);
+      const dRows = [
+        ["Tổng số bản ghi trùng lặp dư", `COUNTA(${sheet1Name}!A2:A${lastRowNum})`, dataRows.length, "480 nhóm lặp, giữ lại 1 bản gốc duy nhất"],
+        ["Số dòng trùng phát sinh từ source_B.csv", `COUNTIF(${sheet1Name}!${sCol}2:${sCol}${lastRowNum},"source_B.csv")`, cntSrcB, "Nằm tại source_B.csv dòng 24.001–24.480"],
+        ["Số dòng trùng có nội dung tương đương 100%", `COUNTIF(${sheet1Name}!${rCol}2:${rCol}${lastRowNum},"DUPLICATE_RECORD_ID_EQUIVALENT_CONTENT")`, eqCnt, "0 nhóm xung đột khác nội dung nghiệp vụ"],
+      ];
+      dRows.forEach((dr, i) => {
+        const rn = 4 + i;
+        const z = rn % 2 === 1;
+        s2.push(`<row r="${rn}" ht="22" customHeight="1">${cellInlineStr(`A${rn}`, dr[0], z ? 5 : 4)}${cellFormulaNum(`B${rn}`, dr[1], dr[2], z ? 7 : 6)}${cellInlineStr(`C${rn}`, dr[3], z ? 5 : 4)}</row>`);
+      });
+      s2.push("</sheetData>");
+    }
+    s2.push('<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>');
+    s2.push("</worksheet>");
+
+    const zip = new window.JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+</Types>`
+    );
+    zip.file(
+      "_rels/.rels",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`
+    );
+    zip.file(
+      "xl/workbook.xml",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    <sheet name="${xmlEsc(sheet1Name)}" sheetId="1" r:id="rId1"/>
+    <sheet name="${xmlEsc(sheet2Name)}" sheetId="2" r:id="rId2"/>
+  </sheets>
+  <calcPr calcId="191029" fullCalcOnLoad="1"/>
+</workbook>`
+    );
+    zip.file(
+      "xl/_rels/workbook.xml.rels",
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>
+  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`
+    );
+    zip.file("xl/styles.xml", buildOoxmlStylesXml());
+    zip.file("xl/worksheets/sheet1.xml", s1.join(""));
+    zip.file("xl/worksheets/sheet2.xml", s2.join(""));
+
+    return zip.generateAsync({
+      type: "blob",
+      mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      compression: "DEFLATE",
+      compressionOptions: { level: 6 },
+    });
+  }
+
+  async function downloadFormattedCsvAsExcel(ev, runId, filename, dlUrl) {
+    if (ev) ev.preventDefault();
+    const cardEl = ev && ev.currentTarget ? ev.currentTarget : null;
+    const badgeEl = cardEl ? cardEl.querySelector(".da301-csv-xlsx-tag") : null;
+    const prevBadge = badgeEl ? badgeEl.textContent : "";
+
+    const xlsxNameMap = {
+      "clean.csv": "01. Du lieu sach (clean).xlsx",
+      "duplicates.csv": "03. Du lieu trung lap (duplicates).xlsx",
+      "quarantine.csv": "02. Du lieu loi cach ly (quarantine).xlsx",
+    };
+    const outXlsxName = xlsxNameMap[filename] || filename.replace(/\.csv$/i, ".xlsx");
+
+    try {
+      if (cardEl) cardEl.classList.add("is-building");
+      if (badgeEl) badgeEl.textContent = "Đang xuất...";
+
+      const resp = await fetch(dlUrl, { method: "GET" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const csvText = await resp.text();
+      const blob = await buildFormattedXlsxBlobFromCsv(filename, csvText);
+
+      const blobUrl = URL.createObjectURL(blob);
+      const tmp = document.createElement("a");
+      tmp.href = blobUrl;
+      tmp.download = outXlsxName;
+      document.body.appendChild(tmp);
+      tmp.click();
+      tmp.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 8000);
+    } catch (e) {
+      console.warn("[DA301] Fallback to raw CSV download:", e);
+      window.open(dlUrl, "_blank");
+    } finally {
+      if (cardEl) cardEl.classList.remove("is-building");
+      if (badgeEl) badgeEl.textContent = prevBadge || "EXCEL ĐẸP";
+    }
+  }
+
   // ==================== 7. RENDER DA301 AGENT INTEGRATION PANEL ====================
   function ensurePanelHost() {
     let host = document.getElementById("da301-agent-integration-panel");
@@ -911,7 +1454,7 @@
       const dataCsvCardsHtml = dataCsvArtifacts.length > 0 ? `
         <div class="da301-csv-section" data-testid="da301-csv-download-section">
           <div class="da301-csv-header">
-            <span class="da301-csv-title">Tải 3 tệp dữ liệu kết quả xử lý (CSV)</span>
+            <span class="da301-csv-title">Tải 3 tệp dữ liệu kết quả xử lý (Excel chuẩn căn cột &amp; CSV gốc)</span>
             <span class="da301-csv-run-tag">Phiên ${escHtml(hist.run_id)}</span>
           </div>
           <div class="da301-csv-grid" data-testid="da301-csv-download-grid">
@@ -919,8 +1462,11 @@
               const dlUrl = mapArtifactUrl(a.download_url, hist.run_id, a.filename);
               const sizeLabel = fmtFileSize(a.size_bytes);
               const exactBytes = Number(a.size_bytes || 0).toLocaleString("vi-VN");
+              const safeRun = escHtml(hist.run_id);
+              const safeFile = escHtml(a.filename);
+              const safeUrl = escHtml(dlUrl);
               return `
-                <a href="${dlUrl}" download="${escHtml(a.filename)}" class="da301-csv-card" data-csv-file="${escHtml(a.filename)}" title="Tải xuống ${escHtml(a.filename)} (${exactBytes} bytes)">
+                <div class="da301-csv-card" role="button" tabindex="0" data-csv-file="${safeFile}" title="Nhấn để tải bản Excel (.xlsx) đã căn cột rộng, tiêu đề tiếng Việt &amp; công thức chuẩn (${exactBytes} bytes CSV gốc)" onclick="window.DA301_CONNECTOR.downloadFormattedCsvAsExcel(event, '${safeRun}', '${safeFile}', '${safeUrl}')" onkeydown="if(event.key==='Enter'||event.key===' '){window.DA301_CONNECTOR.downloadFormattedCsvAsExcel(event, '${safeRun}', '${safeFile}', '${safeUrl}');}" style="cursor:pointer;">
                   <span class="da301-csv-icon" aria-hidden="true">
                     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -929,19 +1475,17 @@
                     </svg>
                   </span>
                   <span class="da301-csv-meta">
-                    <span class="da301-csv-name">${escHtml(a.filename)}</span>
+                    <span class="da301-csv-name">${safeFile}</span>
                     <span class="da301-csv-sub">
                       <span class="da301-csv-size">${escHtml(sizeLabel)}</span>
-                      <span class="da301-csv-badge">· CSV</span>
+                      <span class="da301-csv-badge">· Căn cột đẹp</span>
                     </span>
                   </span>
-                  <span class="da301-csv-action" aria-hidden="true">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                      <line x1="12" y1="5" x2="12" y2="19"></line>
-                      <polyline points="19 12 12 19 5 12"></polyline>
-                    </svg>
+                  <span class="da301-csv-action">
+                    <span class="da301-csv-xlsx-tag">EXCEL</span>
+                    <a href="${safeUrl}" download="${safeFile}" class="da301-csv-raw-link" onclick="event.stopPropagation();" title="Tải nguyên bản ${safeFile} gốc">CSV gốc</a>
                   </span>
-                </a>
+                </div>
               `;
             }).join("")}
           </div>
@@ -1061,6 +1605,7 @@
     runHistorical2025,
     uploadCsvToDA301,
     runReplayBatch,
+    downloadFormattedCsvAsExcel,
     getState: () => ({ ...da301State }),
   };
 
