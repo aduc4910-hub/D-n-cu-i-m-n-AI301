@@ -22,8 +22,10 @@ import json
 import base64
 import email
 import mimetypes
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
+import urllib.request
+import urllib.error
 
 # Thêm thư mục gốc vào path
 WORKSPACE_ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -106,6 +108,61 @@ class BIPlatformHTTPHandler(BaseHTTPRequestHandler):
                         fields[field_name] = payload.decode("latin-1", errors="ignore")
         return fields, files
 
+    def _proxy_da301(self, method: str, path: str, body_bytes: bytes = b""):
+        """Local thin proxy /api/da301/<subpath> -> DA301_API_BASE_URL/api/v1/<subpath>."""
+        base_url = os.environ.get("DA301_API_BASE_URL", "http://127.0.0.1:8050").strip().rstrip("/")
+        api_key = os.environ.get("DE05_API_KEY", "de05-local-dev-key-change-me").strip()
+        subpath = path[len("/api/da301/"):].lstrip("/") if path.startswith("/api/da301/") else ""
+        if not subpath or ".." in subpath or "\\" in subpath:
+            self._send_json({"status": "ERROR", "error_code": "INVALID_SUBPATH", "message": "Đường dẫn API DA301 không hợp lệ."}, 400)
+            return
+
+        target_url = f"{base_url}/api/v1/{subpath}"
+        req_headers = {}
+        if api_key:
+            req_headers["X-API-Key"] = api_key
+        ct_in = self.headers.get("Content-Type")
+        if ct_in:
+            req_headers["Content-Type"] = ct_in
+        accept_in = self.headers.get("Accept")
+        if accept_in:
+            req_headers["Accept"] = accept_in
+
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        req = urllib.request.Request(
+            target_url,
+            data=(body_bytes if method not in ("GET", "HEAD") and body_bytes else None),
+            headers=req_headers,
+            method=method,
+        )
+        try:
+            with opener.open(req, timeout=90) as resp:
+                status_code = resp.status
+                resp_body = resp.read()
+                resp_ct = resp.headers.get("Content-Type", "application/json; charset=utf-8")
+                resp_cd = resp.headers.get("Content-Disposition")
+        except urllib.error.HTTPError as e:
+            status_code = e.code
+            resp_body = e.read()
+            resp_ct = e.headers.get("Content-Type", "application/json; charset=utf-8") if e.headers else "application/json; charset=utf-8"
+            resp_cd = e.headers.get("Content-Disposition") if e.headers else None
+        except Exception:
+            self._send_json({
+                "status": "ERROR",
+                "error_code": "DA301_UPSTREAM_UNREACHABLE",
+                "message": "Không thể kết nối tới dịch vụ xử lý DA301 Agent. Hãy kiểm tra dịch vụ DA301 API Adapter.",
+            }, 503)
+            return
+
+        self.send_response(status_code)
+        self.send_header("Content-Type", resp_ct)
+        self.send_header("Content-Length", str(len(resp_body)))
+        if resp_cd:
+            self.send_header("Content-Disposition", resp_cd)
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(resp_body)
+
     def do_OPTIONS(self):
         self.send_response(200)
         self.send_header('Access-Control-Allow-Origin', '*')
@@ -116,6 +173,11 @@ class BIPlatformHTTPHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
+
+        # 0. DA301 De 05 API Adapter Local Proxy
+        if path.startswith("/api/da301/"):
+            self._proxy_da301("GET", path)
+            return
 
         # 1. API Status
         if path == "/api/status":
@@ -302,6 +364,11 @@ class BIPlatformHTTPHandler(BaseHTTPRequestHandler):
         content_len = int(self.headers.get('Content-Length', 0))
         content_type = self.headers.get('Content-Type', '')
         body_bytes = self.rfile.read(content_len) if content_len > 0 else b''
+
+        # 0. DA301 De 05 API Adapter Local Proxy
+        if path.startswith("/api/da301/"):
+            self._proxy_da301("POST", path, body_bytes)
+            return
 
         # Parse JSON nếu Content-Type là json hoặc không phải multipart
         req_data = {}
@@ -883,7 +950,7 @@ class BIPlatformHTTPHandler(BaseHTTPRequestHandler):
 def run_server(port: int = 8080):
     server_address = ('', port)
     try:
-        httpd = HTTPServer(server_address, BIPlatformHTTPHandler)
+        httpd = ThreadingHTTPServer(server_address, BIPlatformHTTPHandler)
         print(f"===============================================================")
         print(f"  ✦ BiStudio OS Server is RUNNING at: http://localhost:{port}")
         print(f"  ✦ Live Dashboard:  http://localhost:{port}")
