@@ -421,7 +421,7 @@
   }
 
   async function pollUntilDone(runId) {
-    const maxAttempts = 80;
+    const maxAttempts = 240;
     for (let i = 0; i < maxAttempts; i++) {
       await new Promise((r) => setTimeout(r, 1200));
       const st = await apiRequest(`runs/${encodeURIComponent(runId)}/status`, { method: "GET" });
@@ -429,7 +429,8 @@
         return { status: "FAILED", message: "Không đọc được trạng thái phiên " + runId };
       }
       da301State.currentStatus = st.data.status || "RUNNING";
-      da301State.statusMessage = `Phiên ${runId}: ${da301State.currentStatus} (${i + 1}s)...`;
+      const elapsedSec = Math.round((i + 1) * 1.2);
+      da301State.statusMessage = `Phiên ${runId}: ${da301State.currentStatus} (${elapsedSec}s)...`;
       renderDA301Panel();
       if (st.data.status === "COMPLETED" || st.data.status === "ERROR_PRESERVED_PREVIOUS" || st.data.status === "FAILED") {
         return st.data;
