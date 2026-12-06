@@ -685,6 +685,11 @@
     return { status: "FAILED", message: "Quá thời gian chờ phiên xử lý " + runId };
   }
 
+  async function compressFileToGzipBlob(file) {
+    const stream = file.stream().pipeThrough(new window.CompressionStream("gzip"));
+    return new Response(stream).blob();
+  }
+
   // ==================== 4. UPLOAD CSV (STANDALONE CUSTOM_CSV ANALYSIS) ====================
   async function uploadCsvToDA301(file) {
     if (!file) return null;
@@ -694,18 +699,37 @@
     da301State.errorBanner = null;
     da301State.currentStatus = "RUNNING";
     da301State.currentFilename = file.name;
-    da301State.statusMessage = `Đang phân tích độc lập tệp '${file.name}' bằng Agent DA301 (không trộn dữ liệu lịch sử Đề 05)...`;
+    da301State.statusMessage = `Đang phân tích độc lập tệp '${file.name}' (${fmtFileSize(file.size)}) bằng Agent DA301...`;
     renderDA301Panel();
 
     try {
-      const fd = new FormData();
-      fd.append("mode", "custom_csv");
-      fd.append("file", file, file.name);
+      let resp;
+      // Automatically Gzip large CSV files (> 2.5 MB) in browser so files up to 25 MB bypass Vercel's 4.5 MB proxy limit
+      if (file.size > 2.5 * 1024 * 1024 && typeof window.CompressionStream === "function") {
+        da301State.statusMessage = `Tệp lớn (${fmtFileSize(file.size)}) — đang nén Gzip tự động trên trình duyệt trước khi gửi Agent DA301...`;
+        renderDA301Panel();
+        const gzBlob = await compressFileToGzipBlob(file);
+        da301State.statusMessage = `Đã nén '${file.name}' (${fmtFileSize(file.size)} → ${fmtFileSize(gzBlob.size)}), đang phân tích độc lập trên Agent DA301...`;
+        renderDA301Panel();
+        resp = await apiRequest(`runs?mode=custom_csv&filename=${encodeURIComponent(file.name)}`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "text/csv; charset=utf-8",
+            "X-Upload-Encoding": "gzip",
+            "X-Upload-Filename": encodeURIComponent(file.name),
+          },
+          body: gzBlob,
+        });
+      } else {
+        const fd = new FormData();
+        fd.append("mode", "custom_csv");
+        fd.append("file", file, file.name);
 
-      const resp = await apiRequest("runs", {
-        method: "POST",
-        body: fd,
-      });
+        resp = await apiRequest("runs", {
+          method: "POST",
+          body: fd,
+        });
+      }
 
       if (resp.status === 422 || resp.data?.status === "ERROR_PRESERVED_PREVIOUS") {
         // CRITICAL: DO NOT WIPE previous valid results in NexusBI!
@@ -815,10 +839,13 @@
     const missingCols = Array.isArray(data?.missing_required_columns) ? data.missing_required_columns : [];
     const preservedId = da301State.activeRunId || da301State.latestValidRunId || data?.latest_valid_run_id || "(chưa có phiên hợp lệ trước đó)";
     da301State.currentStatus = data?.status || "ERROR_PRESERVED_PREVIOUS";
+    const defaultErrMsg = httpStatus === 413
+      ? "Dung lượng tệp tải lên vượt quá giới hạn cho phép (sau nén Gzip > 4,5 MB trên Vercel hoặc sau giải nén > 25 MB trên DA301)."
+      : "Yêu cầu xử lý bị từ chối bởi DA301 Agent.";
     da301State.errorBanner = {
       httpStatus,
-      code: data?.error_code || data?.status || "ERROR",
-      message: data?.message || data?.error || "Yêu cầu xử lý bị từ chối bởi DA301 Agent.",
+      code: data?.error_code || data?.status || (httpStatus === 413 ? "PAYLOAD_TOO_LARGE" : "ERROR"),
+      message: data?.message || data?.error || defaultErrMsg,
       missingCols,
       preservedRunId: preservedId,
     };

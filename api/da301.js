@@ -55,7 +55,15 @@ async function handler(req, res) {
     return;
   }
 
-  const targetUrl = `${baseUrl}/api/v1/${subpath}`;
+  const extraParams = new URLSearchParams();
+  if (req.url) {
+    const parsedReqUrl = new URL(req.url, "http://localhost");
+    for (const [k, v] of parsedReqUrl.searchParams.entries()) {
+      if (k !== "path") extraParams.append(k, v);
+    }
+  }
+  const qsOut = extraParams.toString();
+  const targetUrl = `${baseUrl}/api/v1/${subpath}${qsOut ? `?${qsOut}` : ""}`;
   const method = (req.method || "GET").toUpperCase();
   const headers = {};
   if (apiKey) {
@@ -66,6 +74,12 @@ async function handler(req, res) {
   }
   if (req.headers["accept"]) {
     headers["Accept"] = req.headers["accept"];
+  }
+  if (req.headers["x-upload-encoding"]) {
+    headers["X-Upload-Encoding"] = req.headers["x-upload-encoding"];
+  }
+  if (req.headers["x-upload-filename"]) {
+    headers["X-Upload-Filename"] = req.headers["x-upload-filename"];
   }
 
   try {
