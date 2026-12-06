@@ -881,7 +881,7 @@
           }
           if (String(fileName).endsWith(".docx")) {
             const targetDoc = da301State.activeViewMode === "custom_csv"
-              ? "quality_report.md"
+              ? "Bao_cao_Phan_tich_Doc_lap.docx"
               : "01_Bao_cao_Tong_hop_Cuoi_cung_De05.docx";
             window.open(mapArtifactUrl(null, da301State.activeRunId, targetDoc), "_blank");
             return;
@@ -897,7 +897,7 @@
       window.downloadReportDocx = function () {
         if (da301State.activeRunId) {
           const targetDoc = da301State.activeViewMode === "custom_csv"
-            ? "quality_report.md"
+            ? "Bao_cao_Phan_tich_Doc_lap.docx"
             : "01_Bao_cao_Tong_hop_Cuoi_cung_De05.docx";
           window.open(mapArtifactUrl(null, da301State.activeRunId, targetDoc), "_blank");
           return;
@@ -1848,15 +1848,21 @@
         custom.artifacts,
         `Tải 3 tệp dữ liệu phiên độc lập '${custom.source_filename || "uploaded.csv"}' (Excel căn cột động & CSV gốc)`
       );
-      const customReportNames = ["kpi_summary.csv", "quality_report.md", "reconciliation.md"];
-      const customReportArts = (custom.artifacts || []).filter((a) => customReportNames.includes(a.filename));
+      const customReportNames = ["Bao_cao_Phan_tich_Doc_lap.docx", "kpi_summary.csv", "quality_report.md", "reconciliation.md"];
+      const customReportArts = customReportNames
+        .map((fn) => (custom.artifacts || []).find((a) => a.filename === fn))
+        .filter(Boolean);
       const customReportsBarHtml = customReportArts.length > 0 ? `
         <div class="mt-3 pt-3 border-t border-[#ECE4D8] flex flex-wrap items-center gap-2" data-testid="da301-custom-report-bar">
-          <span class="text-[11px] font-bold text-[#0A261D]">Tài liệu kiểm chứng phiên ${escHtml(custom.run_id)}:</span>
+          <span class="text-[11px] font-bold text-[#0A261D]">Tải báo cáo &amp; đối soát phiên ${escHtml(custom.run_id)}:</span>
           ${customReportArts.map((a) => {
             const dlUrl = mapArtifactUrl(a.download_url, custom.run_id, a.filename);
+            const isDocx = a.filename.endsWith(".docx");
+            const btnCls = isDocx
+              ? "px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#142D2A] to-[#1D5C52] hover:brightness-110 text-white border border-[#C6A15B]/70 text-[11px] font-bold shadow-xs transition inline-flex items-center gap-1.5"
+              : "px-3 py-1 rounded-xl bg-[#0A261D] hover:bg-[#134232] text-white text-[11px] font-bold transition inline-flex items-center gap-1.5";
             return `
-              <a href="${dlUrl}" download="${escHtml(a.filename)}" class="px-3 py-1 rounded-xl bg-[#0A261D] hover:bg-[#134232] text-white text-[11px] font-bold transition inline-flex items-center gap-1.5">
+              <a href="${dlUrl}" download="${escHtml(a.filename)}" class="${btnCls}">
                 <span>↓ ${escHtml(a.filename)}</span>
                 <span class="text-[#D4B07B] font-mono text-[9px]">(${escHtml(fmtFileSize(a.size_bytes))})</span>
               </a>
